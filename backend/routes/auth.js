@@ -5,7 +5,32 @@
 
 const express = require('express');
 const axios = require('axios');
+const crypto = require('crypto');
 const router = express.Router();
+
+// Stateless OAuth `state`: nonce.timestamp.HMAC. Works without cookies (the
+// cross-site session cookie is unreliable), rejects forged or stale callbacks.
+const STATE_TTL_MS = 10 * 60 * 1000;
+const stateKey = () => process.env.SESSION_SECRET || 'your-secret-key-change-in-production';
+const signState = (payload) =>
+    crypto.createHmac('sha256', stateKey()).update(payload).digest('hex');
+
+function createState() {
+    const payload = `${crypto.randomBytes(12).toString('hex')}.${Date.now()}`;
+    return `${payload}.${signState(payload)}`;
+}
+
+function verifyState(state) {
+    if (typeof state !== 'string') return false;
+    const parts = state.split('.');
+    if (parts.length !== 3) return false;
+    const payload = `${parts[0]}.${parts[1]}`;
+    const expected = Buffer.from(signState(payload));
+    const given = Buffer.from(parts[2]);
+    if (expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) return false;
+    const age = Date.now() - Number(parts[1]);
+    return age >= 0 && age <= STATE_TTL_MS;
+}
 
 // ============================================
 // ROUTES
@@ -51,7 +76,7 @@ router.get('/patreon', (req, res) => {
     authUrl.searchParams.append('redirect_uri', redirectUri);
     authUrl.searchParams.append('response_type', 'code');
     authUrl.searchParams.append('scope', 'identity identity.memberships');
-    authUrl.searchParams.append('state', Math.random().toString(36).substring(7));
+    authUrl.searchParams.append('state', createState());
 
     const finalUrl = authUrl.toString();
     console.log('🔐 Patreon auth URL:', finalUrl);
@@ -69,7 +94,12 @@ router.get('/patreon', (req, res) => {
  */
 router.get('/patreon/callback', async (req, res) => {
     console.log('📥 Callback query params:', JSON.stringify(req.query));
-    const { code, error } = req.query;
+    const { code, error, state } = req.query;
+
+    if (!verifyState(state)) {
+        console.log('❌ Invalid or expired OAuth state');
+        return res.redirect(`${process.env.FRONTEND_URL}?auth=error&message=Invalid+or+expired+login+attempt`);
+    }
 
     // Handle user denying access
     if (error) {
@@ -142,8 +172,10 @@ router.get('/patreon/callback', async (req, res) => {
 
         console.log(`✅ Patreon auth successful: ${user.attributes.full_name} (${user.id})`);
 
-        // Redirect to blog with token
-        res.redirect(`${process.env.FRONTEND_URL}/blog/blook.html?patron=true&token=${Buffer.from(JSON.stringify(req.session.user)).toString('base64')}`);
+        // Redirect to blog with token. Never put the Patreon access token in the
+        // URL; the frontend only reads isPatron from this payload.
+        const { accessToken: _omit, ...publicUser } = req.session.user;
+        res.redirect(`${process.env.FRONTEND_URL}/blog/blook.html?patron=true&token=${Buffer.from(JSON.stringify(publicUser)).toString('base64')}`);
 
     } catch (error) {
         console.error('❌ Patreon auth error:', error.response?.data || error.message);

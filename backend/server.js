@@ -229,11 +229,13 @@ const gracefulShutdown = async (signal) => {
     server.close(() => {
         console.log('HTTP server closed');
         
-        // Close database pool
-        pool.end(() => {
-            console.log('Database pool closed');
-            process.exit(0);
-        });
+        // Close database pool (db.js exports { query, pool })
+        pool.pool.end()
+            .catch(err => console.error('Pool close error:', err.message))
+            .finally(() => {
+                console.log('Database pool closed');
+                process.exit(0);
+            });
     });
     
     // Force close after 10 seconds
@@ -253,6 +255,7 @@ process.on('uncaughtException', (error) => {
 });
 
 process.on('unhandledRejection', (reason, promise) => {
+    // Log only: one failed async call (e.g. a Mongo or Patreon error) must not
+    // take the whole API down. uncaughtException above still shuts down.
     console.error('\u274c Unhandled Rejection at:', promise, 'reason:', reason);
-    gracefulShutdown('UNHANDLED_REJECTION');
 });

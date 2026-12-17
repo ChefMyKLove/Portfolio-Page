@@ -17,8 +17,9 @@ pool.on('connect', () => {
 });
 
 pool.on('error', (err) => {
-    console.error('❌ Unexpected error on idle client', err);
-    process.exit(-1);
+    // Log only: pg discards the broken idle client and reconnects on the next
+    // query, so a dropped Railway Postgres connection must not kill the server.
+    console.error('❌ Unexpected error on idle client', err.message);
 });
 
 // Export query method for easy use
