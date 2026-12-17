@@ -110,12 +110,35 @@ document.addEventListener('DOMContentLoaded', () => {
   let editingPost = null;
   let editingInfo = null;
 
-  // Blog admin password is injected at build time for security
-  const BLOG_ADMIN_PASSWORD = '@3mystic!';
-  function requireAuth(callback) {
-    const pass = prompt("Password:");
-    if (pass === BLOG_ADMIN_PASSWORD) callback();
-    else alert("Wrong password");
+  // Admin password is checked by the server, never stored in this file.
+  // Kept in memory only, so a page reload asks again.
+  let adminKey = null;
+  const adminHeaders = () => ({ 'Content-Type': 'application/json', 'X-API-Key': adminKey });
+  async function adminFetch(url, options) {
+    const res = await fetch(url, { ...options, headers: adminHeaders() });
+    if (res.status === 401 || res.status === 403) {
+      adminKey = null;
+      alert('Admin password rejected. Please try again.');
+      throw new Error('admin auth failed');
+    }
+    return res;
+  }
+  async function requireAuth(callback) {
+    if (!adminKey) {
+      const pass = prompt("Password:");
+      if (!pass) return;
+      try {
+        const res = await fetch(`${API_BASE}/auth-check`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-API-Key': pass }
+        });
+        if (!res.ok) return alert(res.status === 429 ? 'Too many attempts. Wait a minute.' : 'Wrong password');
+        adminKey = pass;
+      } catch (e) {
+        return alert('Could not reach the server');
+      }
+    }
+    callback();
   }
 
   // Rich text formatting functions
@@ -344,16 +367,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!title || !content) return alert('Required');
     if (editingPost) {
       // Update post
-      await fetch(`${API_BASE}/posts/${editingPost}`, {
+      await adminFetch(`${API_BASE}/posts/${editingPost}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title, content })
       });
     } else {
       // Create post
-      await fetch(`${API_BASE}/posts`, {
+      await adminFetch(`${API_BASE}/posts`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title, content })
       });
     }
@@ -375,7 +396,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   window.deletePost = async function() {
     if (confirm('Delete?')) {
-      await fetch(`${API_BASE}/posts/${editingPost}`, { method: 'DELETE' });
+      await adminFetch(`${API_BASE}/posts/${editingPost}`, { method: 'DELETE' });
       await fetchPosts();
       closeEditor();
       render();
@@ -389,15 +410,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const body = document.getElementById('info-body').innerHTML.trim();
     if (!name || !body) return alert('Required');
     if (editingInfo) {
-      await fetch(`${API_BASE}/info/${editingInfo}`, {
+      await adminFetch(`${API_BASE}/info/${editingInfo}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, body })
       });
     } else {
-      await fetch(`${API_BASE}/info`, {
+      await adminFetch(`${API_BASE}/info`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, body })
       });
     }
@@ -418,7 +437,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   window.deleteInfo = async function() {
     if (confirm('Delete?')) {
-      await fetch(`${API_BASE}/info/${editingInfo}`, { method: 'DELETE' });
+      await adminFetch(`${API_BASE}/info/${editingInfo}`, { method: 'DELETE' });
       await fetchInfoPages();
       closeInfoEditor();
       render();

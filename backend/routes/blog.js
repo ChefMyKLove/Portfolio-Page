@@ -2,6 +2,10 @@ const express = require('express');
 const router = express.Router();
 const Post = require('../models/Post');
 const InfoPage = require('../models/InfoPage');
+const { requireBlogAdmin } = require('../middleware/blogAuth');
+
+// Lets the editor validate a typed password before opening
+router.post('/auth-check', requireBlogAdmin, (req, res) => res.json({ ok: true }));
 
 // --- POSTS ---
 router.get('/posts', async (req, res) => {
@@ -13,7 +17,7 @@ router.get('/posts', async (req, res) => {
   }
 });
 
-router.post('/posts', async (req, res) => {
+router.post('/posts', requireBlogAdmin, async (req, res) => {
   try {
     const postData = { title: req.body.title, content: req.body.content };
     if (req.body.date) postData.date = new Date(req.body.date);
@@ -25,7 +29,7 @@ router.post('/posts', async (req, res) => {
   }
 });
 
-router.put('/posts/:id', async (req, res) => {
+router.put('/posts/:id', requireBlogAdmin, async (req, res) => {
   try {
     const update = { title: req.body.title, content: req.body.content };
     if (req.body.date) update.date = new Date(req.body.date);
@@ -37,7 +41,7 @@ router.put('/posts/:id', async (req, res) => {
   }
 });
 
-router.delete('/posts/:id', async (req, res) => {
+router.delete('/posts/:id', requireBlogAdmin, async (req, res) => {
   try {
     const post = await Post.findByIdAndDelete(req.params.id);
     if (!post) return res.status(404).json({ error: 'Post not found' });
@@ -57,7 +61,7 @@ router.get('/info', async (req, res) => {
   }
 });
 
-router.post('/info', async (req, res) => {
+router.post('/info', requireBlogAdmin, async (req, res) => {
   try {
     const page = new InfoPage({ name: req.body.name, body: req.body.body });
     await page.save();
@@ -67,7 +71,7 @@ router.post('/info', async (req, res) => {
   }
 });
 
-router.put('/info/:id', async (req, res) => {
+router.put('/info/:id', requireBlogAdmin, async (req, res) => {
   try {
     const page = await InfoPage.findByIdAndUpdate(req.params.id, { name: req.body.name, body: req.body.body }, { new: true });
     if (!page) return res.status(404).json({ error: 'Info page not found' });
@@ -77,7 +81,7 @@ router.put('/info/:id', async (req, res) => {
   }
 });
 
-router.delete('/info/:id', async (req, res) => {
+router.delete('/info/:id', requireBlogAdmin, async (req, res) => {
   try {
     const page = await InfoPage.findByIdAndDelete(req.params.id);
     if (!page) return res.status(404).json({ error: 'Info page not found' });
